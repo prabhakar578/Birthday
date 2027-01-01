@@ -1114,6 +1114,21 @@ Stay blessed, stay smiling, and keep shining forever!
     </footer>
   </div>
 
+  <!-- Compact Visible YouTube Player Card (YouTube requires >= 200px visible iframe to allow playback) -->
+  <div id="ytMiniCard" class="hidden fixed bottom-24 right-4 z-40 w-[280px] rounded-2xl overflow-hidden glass-card shadow-2xl border border-[#F5B841]/40">
+    <div class="flex items-center justify-between px-3 py-2 text-[11px] font-semibold text-theme-primary border-b border-white/10">
+      <span class="flex items-center gap-1.5">
+        <span class="w-2 h-2 rounded-full bg-[#FF4D4D] animate-pulse"></span>
+        <span>Divya's Birthday Song</span>
+      </span>
+      <button id="closeYtCardBtn" type="button" class="px-2 py-0.5 rounded-full hover:bg-white/10 text-theme-muted cursor-pointer" aria-label="Hide video">Hide</button>
+    </div>
+    <div id="ytFrameSlot" class="w-full h-[158px] bg-black"></div>
+    <div class="px-3 py-1.5 text-[10px] text-theme-muted text-center">
+      If sound is muted on mobile, tap the video once to unmute
+    </div>
+  </div>
+
   <!-- ==================== FLOATING MUSIC PLAYER BAR ==================== -->
   <div class="fixed bottom-4 right-4 left-4 sm:left-auto z-40">
     <div class="glass-card rounded-2xl px-4 py-3 flex items-center justify-between sm:justify-start gap-3 max-w-md mx-auto sm:mx-0">
@@ -1124,15 +1139,15 @@ Stay blessed, stay smiling, and keep shining forever!
       </button>
 
       <div class="min-w-0 flex-1 sm:w-44">
-        <p class="text-xs font-semibold text-theme-primary truncate">Happy Birthday Tune</p>
-        <p id="playerSubtitle" class="text-[11px] text-theme-muted truncate">Music Box • Ready to play</p>
+        <p id="playerTitle" class="text-xs font-semibold text-theme-primary truncate">Divya's Birthday Song</p>
+        <p id="playerSubtitle" class="text-[11px] text-theme-muted truncate">YouTube Song • Ready to play</p>
       </div>
 
       <div class="flex items-center gap-1.5 shrink-0">
         <button id="toneStyleBtn" type="button"
           class="px-2.5 py-1.5 rounded-full theme-pill text-[11px] font-medium hover:opacity-90 transition cursor-pointer"
-          title="Switch instrument tone">
-          Music Box
+          title="Switch between YouTube Song, Music Box, and Warm Piano">
+          YouTube
         </button>
         <button id="muteBtn" type="button"
           class="w-8 h-8 rounded-full hover:bg-white/10 text-theme-primary flex items-center justify-center transition cursor-pointer"
@@ -1597,15 +1612,23 @@ Stay blessed, stay smiling, and keep shining forever!
         }, stepMs);
       }
 
-      // -------------------- RICH WEB AUDIO BIRTHDAY SONG --------------------
+      // -------------------- HYBRID YOUTUBE + WEB AUDIO BIRTHDAY SONG --------------------
+      const YT_VIDEO_ID = '2d-QeQyWMfY';
+      const playerTitle = document.getElementById('playerTitle');
+
       const BirthdaySynth = {
         ctx: null,
         masterGain: null,
         isPlaying: false,
         isMuted: false,
-        style: 'musicbox',
+        style: 'youtube', // 'youtube' | 'musicbox' | 'piano'
         timerId: null,
         noteIndex: 0,
+        ytPlayer: null,
+        ytReady: false,
+        ytError: false,
+        ytPendingPlay: false,
+
         notes: {
           C4: 261.63, D4: 293.66, E4: 329.63, F4: 349.23, G4: 392.00,
           A4: 440.00, Bb4: 466.16, C5: 523.25, D5: 587.33, E5: 659.25, F5: 698.46,
@@ -1617,6 +1640,35 @@ Stay blessed, stay smiling, and keep shining forever!
           ['C4', 0.75, []], ['C4', 0.25, []], ['C5', 1.0, ['F3', 'A3', 'C4']], ['A4', 1.0, []], ['F4', 1.0, ['Bb3', 'D4']], ['E4', 1.0, []], ['D4', 1.5, ['Bb3', 'F4']], [null, 0.5, []],
           ['Bb4', 0.75, []], ['Bb4', 0.25, []], ['A4', 1.0, ['F3', 'C4']], ['F4', 1.0, []], ['G4', 1.0, ['C3', 'G3', 'Bb3']], ['F4', 2.5, ['F3', 'A3', 'C4', 'F4']], [null, 1.0, []]
         ],
+
+        initYouTube() {
+          // Direct visible iframe embed is mounted on user play click so YouTube never blocks 1x1 hidden audio
+          const closeBtn = document.getElementById('closeYtCardBtn');
+          if (closeBtn && !closeBtn._bound) {
+            closeBtn._bound = true;
+            closeBtn.addEventListener('click', () => {
+              const card = document.getElementById('ytMiniCard');
+              if (card) card.classList.add('hidden');
+            });
+          }
+        },
+
+        mountYouTubeIframe() {
+          const card = document.getElementById('ytMiniCard');
+          const slot = document.getElementById('ytFrameSlot');
+          if (!card || !slot) return;
+          card.classList.remove('hidden');
+          const muteParam = this.isMuted ? 1 : 0;
+          const src = `https://www.youtube.com/embed/${YT_VIDEO_ID}?autoplay=1&mute=${muteParam}&loop=1&playlist=${YT_VIDEO_ID}&playsinline=1&rel=0&modestbranding=1`;
+          slot.innerHTML = `<iframe width="280" height="158" src="${src}" title="Divya Birthday Song" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>`;
+        },
+
+        unmountYouTubeIframe() {
+          const card = document.getElementById('ytMiniCard');
+          const slot = document.getElementById('ytFrameSlot');
+          if (slot) slot.innerHTML = '';
+          if (card) card.classList.add('hidden');
+        },
 
         ensureContext() {
           if (!this.ctx) {
@@ -1683,7 +1735,7 @@ Stay blessed, stay smiling, and keep shining forever!
         },
 
         scheduleNext() {
-          if (!this.isPlaying) return;
+          if (!this.isPlaying || this.style === 'youtube') return;
           const beatSec = 0.46;
           const [noteName, beats, chord] = this.score[this.noteIndex];
           const durSec = beats * beatSec;
@@ -1695,7 +1747,9 @@ Stay blessed, stay smiling, and keep shining forever!
             chord.forEach((cNote, i) => {
               if (this.notes[cNote]) {
                 setTimeout(() => {
-                  if (this.isPlaying) this.playTone(this.notes[cNote], durSec * 1.4, true);
+                  if (this.isPlaying && this.style !== 'youtube') {
+                    this.playTone(this.notes[cNote], durSec * 1.4, true);
+                  }
                 }, i * 35);
               }
             });
@@ -1706,21 +1760,30 @@ Stay blessed, stay smiling, and keep shining forever!
         },
 
         start() {
-          try {
-            this.ensureContext();
-            if (this.isPlaying) return;
-            this.isPlaying = true;
-            this.scheduleNext();
-            updateMusicUI();
-          } catch (e) {
-            showToast('Tap Play Tune to start the birthday song');
+          if (this.isPlaying) return;
+          this.isPlaying = true;
+
+          if (this.style === 'youtube') {
+            clearTimeout(this.timerId);
+            this.timerId = null;
+            this.mountYouTubeIframe();
+          } else {
+            this.unmountYouTubeIframe();
+            try {
+              this.ensureContext();
+              this.scheduleNext();
+            } catch (e) {
+              showToast('Tap Play Song to start the birthday tune');
+            }
           }
+          updateMusicUI();
         },
 
         stop() {
           this.isPlaying = false;
           clearTimeout(this.timerId);
           this.timerId = null;
+          this.unmountYouTubeIframe();
           updateMusicUI();
         },
 
@@ -1730,9 +1793,14 @@ Stay blessed, stay smiling, and keep shining forever!
         },
 
         toggleStyle() {
-          this.style = this.style === 'musicbox' ? 'piano' : 'musicbox';
-          toneStyleBtn.textContent = this.style === 'musicbox' ? 'Music Box' : 'Warm Piano';
+          const wasPlaying = this.isPlaying;
+          if (wasPlaying) this.stop();
+          const order = ['youtube', 'musicbox', 'piano'];
+          const nextIdx = (order.indexOf(this.style) + 1) % order.length;
+          this.style = order[nextIdx];
+          if (this.style === 'youtube') this.ytError = false;
           updateMusicUI();
+          if (wasPlaying) this.start();
         },
 
         toggleMute() {
@@ -1740,15 +1808,24 @@ Stay blessed, stay smiling, and keep shining forever!
           if (this.masterGain && this.ctx) {
             this.masterGain.gain.setTargetAtTime(this.isMuted ? 0 : 0.6, this.ctx.currentTime, 0.04);
           }
+          if (this.style === 'youtube' && this.isPlaying) {
+            this.mountYouTubeIframe();
+          }
           updateMusicUI();
         }
       };
 
       function updateMusicUI() {
         const playing = BirthdaySynth.isPlaying;
-        const styleName = BirthdaySynth.style === 'musicbox' ? 'Music Box' : 'Warm Piano';
+        const labels = { youtube: 'YouTube Song', musicbox: 'Music Box', piano: 'Warm Piano' };
+        const shortLabels = { youtube: 'YouTube', musicbox: 'Music Box', piano: 'Warm Piano' };
+        const styleName = labels[BirthdaySynth.style] || 'YouTube Song';
 
-        topMusicLabel.textContent = playing ? 'Pause Tune' : 'Play Tune';
+        if (playerTitle) {
+          playerTitle.textContent = BirthdaySynth.style === 'youtube' ? "Divya's Birthday Song" : 'Happy Birthday Tune';
+        }
+        toneStyleBtn.textContent = shortLabels[BirthdaySynth.style] || 'YouTube';
+        topMusicLabel.textContent = playing ? 'Pause Song' : 'Play Song';
         heroMusicBtnText.textContent = playing ? 'Pause Birthday Song' : 'Play Birthday Song';
         playerSubtitle.textContent = playing ? `${styleName} • Playing now` : `${styleName} • Paused`;
 
@@ -2073,6 +2150,7 @@ Stay blessed, stay smiling, and keep shining forever!
         goToSlide(0, 'next');
         startSlideshowLoop();
         initSparkleCanvas();
+        BirthdaySynth.initYouTube();
         updateMusicUI();
 
         if (Date.now() >= TARGET_TIMESTAMP) {
